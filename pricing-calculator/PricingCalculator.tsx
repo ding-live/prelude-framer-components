@@ -34,16 +34,61 @@ type ProductSpec = {
 
 type PriceRow = {
     planPrice: number | "custom"
-    unitPrice: number
+    unitPrice?: number
+    averageUnitPrice?: number
     baseFee?: number
     displayLabel?: string
+    detailLabel?: string
     unitDecimals?: number
 }
 
+type UsageProductId = Extract<ProductId, "verify" | "watch" | "notify">
 type PricingByPlan = Record<PlanId, PriceRow>
 type PricingByVolume = Record<VolumeStepKey, PricingByPlan>
 type ProductPricing = Record<BillingCycle, PricingByVolume>
-type PricingMatrix = Record<ProductId, ProductPricing>
+type PricingMatrix = Record<UsageProductId, ProductPricing>
+type PricingCardKind = PlanId | "default" | "no-price"
+type PricingCardPrice =
+    | {
+          type: "unit"
+          unitPrice: number
+          unitDecimals?: number
+          unitLabel: string
+          detail?: string
+      }
+    | {
+          type: "plan"
+          planPrice: number
+          billing: BillingCycle
+          unitPrice?: number
+          unitDecimals?: number
+          baseFee?: number
+          unitLabel: string
+          averageUnitPrice?: number
+      }
+    | {
+          type: "custom"
+          label: string
+          detail?: string
+      }
+type PricingCardConfig = {
+    kind: PricingCardKind
+    title: string
+    description: string
+    price: PricingCardPrice
+    features: string[]
+    ctaLabel: string
+    ctaIcon: string
+    ctaLink: string
+    ctaColor: string
+    ctaTextColor: string
+    highlighted?: boolean
+    message?: {
+        text: string
+        linkText?: string
+        link?: string
+    }
+}
 type AnimatedNumberDirection = "up" | "down"
 
 type PricingCalculatorProps = {
@@ -260,48 +305,164 @@ const PLAN_COPY: Record<PlanId, { title: string; description: string }> = {
     },
 }
 
-const monthlyStartupPrices = [90, 160, 330, 580, 1180, 2100]
-const monthlyBaseFees = [25, 35, 50, 80, 160, 300]
-const paygUnits = [0.036, 0.033, 0.03, 0.028, 0.025, 0.022]
-const startupUnits = [0.034, 0.032, 0.0315, 0.029, 0.026, 0.023]
-const enterpriseUnits = [0.0332, 0.0323, 0.03171, 0.0292, 0.0259, 0.0225]
-const productPriceFactors: Record<ProductId, number> = {
-    verify: 1,
-    auth: 0.84,
-    watch: 1.28,
-    intel: 0.62,
-    notify: 0.48,
+type WorkbookPricingRow = {
+    paygUnit: number
+    paygMonthly: number
+    startupBaseRate: number
+    startupPlanFee: number
+    startupAvgUnit: number
+    startupMonthly: number
+    startupYearlyMonthly: number
 }
 
-function makePricingRows(product: ProductId): ProductPricing {
-    const factor = productPriceFactors[product]
-    const makeBillingRows = (billing: BillingCycle): PricingByVolume => {
-        const billingFactor = billing === "yearly" ? 0.9 : 1
+type WorkbookPricingRows = Record<VolumeStepKey, WorkbookPricingRow>
 
-        return VOLUME_STEPS.reduce((rows, step, index) => {
-            rows[step.key] = {
+const VERIFY_NOTIFY_WORKBOOK_ROWS: WorkbookPricingRows = {
+    "2500": {
+        paygUnit: 0.032,
+        paygMonthly: 80,
+        startupBaseRate: 0.03168872265,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.052,
+        startupMonthly: 130,
+        startupYearlyMonthly: 115,
+    },
+    "5000": {
+        paygUnit: 0.032,
+        paygMonthly: 160,
+        startupBaseRate: 0.03205527744,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.042,
+        startupMonthly: 210,
+        startupYearlyMonthly: 190,
+    },
+    "10000": {
+        paygUnit: 0.032,
+        paygMonthly: 320,
+        startupBaseRate: 0.03146472958,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.036,
+        startupMonthly: 360,
+        startupYearlyMonthly: 320,
+    },
+    "20000": {
+        paygUnit: 0.032,
+        paygMonthly: 640,
+        startupBaseRate: 0.02996940525,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.0325,
+        startupMonthly: 650,
+        startupYearlyMonthly: 590,
+    },
+    "50000": {
+        paygUnit: 0.032,
+        paygMonthly: 1600,
+        startupBaseRate: 0.02683277527,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.0278,
+        startupMonthly: 1390,
+        startupYearlyMonthly: 1250,
+    },
+    "100000+": {
+        paygUnit: 0.032,
+        paygMonthly: 3200,
+        startupBaseRate: 0.02683277527,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.0245,
+        startupMonthly: 2450,
+        startupYearlyMonthly: 2200,
+    },
+}
+
+const WATCH_WORKBOOK_ROWS: WorkbookPricingRows = {
+    "2500": {
+        paygUnit: 0.016,
+        paygMonthly: 20,
+        startupBaseRate: 0.03168872265,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.026,
+        startupMonthly: 65,
+        startupYearlyMonthly: 60,
+    },
+    "5000": {
+        paygUnit: 0.016,
+        paygMonthly: 40,
+        startupBaseRate: 0.03205527744,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.021,
+        startupMonthly: 105,
+        startupYearlyMonthly: 95,
+    },
+    "10000": {
+        paygUnit: 0.016,
+        paygMonthly: 80,
+        startupBaseRate: 0.03146472958,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.018,
+        startupMonthly: 180,
+        startupYearlyMonthly: 160,
+    },
+    "20000": {
+        paygUnit: 0.016,
+        paygMonthly: 160,
+        startupBaseRate: 0.02996940525,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.016,
+        startupMonthly: 320,
+        startupYearlyMonthly: 290,
+    },
+    "50000": {
+        paygUnit: 0.016,
+        paygMonthly: 400,
+        startupBaseRate: 0.02683277527,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.014,
+        startupMonthly: 700,
+        startupYearlyMonthly: 630,
+    },
+    "100000+": {
+        paygUnit: 0.016,
+        paygMonthly: 800,
+        startupBaseRate: 0.02383259416,
+        startupPlanFee: 50,
+        startupAvgUnit: 0.0122,
+        startupMonthly: 1220,
+        startupYearlyMonthly: 1100,
+    },
+}
+
+function makePricingRows(rows: WorkbookPricingRows): ProductPricing {
+    const makeBillingRows = (billing: BillingCycle): PricingByVolume =>
+        VOLUME_STEPS.reduce((pricingRows, step) => {
+            const row = rows[step.key]
+            const startupTotal =
+                billing === "yearly" ? row.startupYearlyMonthly : row.startupMonthly
+
+            pricingRows[step.key] = {
                 payg: {
                     planPrice: 0,
-                    unitPrice: roundPrice(paygUnits[index] * factor * billingFactor, 5),
+                    unitPrice: row.paygUnit,
+                    averageUnitPrice: row.paygUnit,
+                    detailLabel: `${formatPlanPrice(row.paygMonthly)}€/month at this volume`,
                     unitDecimals: 3,
                 },
                 startup: {
-                    planPrice: Math.round(monthlyStartupPrices[index] * factor * billingFactor),
-                    unitPrice: roundPrice(startupUnits[index] * factor * billingFactor, 5),
-                    baseFee: Math.round(monthlyBaseFees[index] * factor * billingFactor),
+                    planPrice: startupTotal,
+                    unitPrice: row.startupBaseRate,
+                    averageUnitPrice:
+                        billing === "yearly" ? startupTotal / step.value : row.startupAvgUnit,
+                    baseFee: row.startupPlanFee,
                     unitDecimals: 4,
                 },
                 enterprise: {
                     planPrice: "custom",
-                    unitPrice: roundPrice(enterpriseUnits[index] * factor * billingFactor, 5),
                     displayLabel: "Custom",
-                    unitDecimals: 5,
+                    detailLabel: "Talk to sales for committed volume pricing.",
                 },
             }
 
-            return rows
+            return pricingRows
         }, {} as PricingByVolume)
-    }
 
     return {
         monthly: makeBillingRows("monthly"),
@@ -310,17 +471,13 @@ function makePricingRows(product: ProductId): ProductPricing {
 }
 
 const PRICING: PricingMatrix = {
-    verify: makePricingRows("verify"),
-    auth: makePricingRows("auth"),
-    watch: makePricingRows("watch"),
-    intel: makePricingRows("intel"),
-    notify: makePricingRows("notify"),
+    verify: makePricingRows(VERIFY_NOTIFY_WORKBOOK_ROWS),
+    watch: makePricingRows(WATCH_WORKBOOK_ROWS),
+    notify: makePricingRows(VERIFY_NOTIFY_WORKBOOK_ROWS),
 }
 
-function roundPrice(value: number, decimals: number) {
-    const multiplier = 10 ** decimals
-
-    return Math.round(value * multiplier) / multiplier
+function isUsagePricedProduct(productId: ProductId): productId is UsageProductId {
+    return productId === "verify" || productId === "watch" || productId === "notify"
 }
 
 function getValidBilling(value: unknown): BillingCycle {
@@ -350,8 +507,8 @@ function formatPlanPrice(value: number) {
     }).format(value)
 }
 
-function formatBillingSuffix(billing: BillingCycle) {
-    return billing === "yearly" ? "/year" : "/month"
+function formatBillingSuffix(_billing: BillingCycle) {
+    return "/month"
 }
 
 type AnimatedNumberProps = {
@@ -484,7 +641,7 @@ function ProductIcon({
     active: boolean
 }) {
     const spec = PRODUCT_SPECS[product]
-    const color = active ? spec.selectedText : spec.iconColor
+    const color = active ? spec.selectedText : "#000000"
 
     return (
         <svg
@@ -517,7 +674,17 @@ function CheckIcon() {
 function DecorativeRow({ className = "" }: { className?: string }) {
     return (
         <div className={`pc-deco-row ${className}`} aria-hidden="true">
-            {Array.from({ length: 12 }, (_, index) => (
+            {Array.from({ length: 24 }, (_, index) => (
+                <div className="pc-grid-cell" key={index} />
+            ))}
+        </div>
+    )
+}
+
+function PickerEdge() {
+    return (
+        <div className="pc-picker-edge" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
                 <div className="pc-grid-cell" key={index} />
             ))}
         </div>
@@ -527,140 +694,150 @@ function DecorativeRow({ className = "" }: { className?: string }) {
 function SideStack() {
     return (
         <div className="pc-side-stack" aria-hidden="true">
-            <div className="pc-grid-cell" />
-            <div className="pc-grid-cell" />
+            {Array.from({ length: 8 }, (_, index) => (
+                <div className="pc-grid-cell" key={index} />
+            ))}
         </div>
     )
 }
 
 type PlanCardProps = {
-    plan: PlanId
-    billing: BillingCycle
-    pricing: PricingByPlan
-    product: ProductSpec
-    ctaLabel: string
-    ctaIcon: string
-    ctaLink: string
-    ctaColor: string
-    ctaTextColor: string
+    card: PricingCardConfig
     CtaComponent: CtaComponent
 }
 
-function PlanCard({
-    plan,
-    billing,
-    pricing,
-    product,
-    ctaLabel,
-    ctaIcon,
-    ctaLink,
-    ctaColor,
-    ctaTextColor,
-    CtaComponent,
-}: PlanCardProps) {
-    const row = pricing[plan]
-    const copy = PLAN_COPY[plan]
-    const isStartup = plan === "startup"
-    const isEnterprise = plan === "enterprise"
-    const link = ctaLink || "#"
-    const unitLabel = product.unitSingular
-    const unitLabelPlural = product.unitPlural
+function PlanCard({ card, CtaComponent }: PlanCardProps) {
+    const link = card.ctaLink || "#"
 
     return (
-        <article className={`pc-card pc-card-${plan}`}>
-            {isStartup ? <div className="pc-popular-badge">Popular</div> : null}
+        <article className={`pc-card pc-card-${card.kind}`}>
+            {card.highlighted ? <div className="pc-popular-badge">Popular</div> : null}
             <div className="pc-card-main">
                 <header className="pc-card-header">
-                    <h3>{copy.title}</h3>
-                    <p>{copy.description}</p>
+                    <h3>{card.title}</h3>
+                    <p>{card.description}</p>
                 </header>
 
                 <div className="pc-price-block">
-                    {isEnterprise ? (
+                    {card.price.type === "custom" ? (
                         <>
                             <div className="pc-price-line">
-                                <strong>{row.displayLabel || "Custom"}</strong>
+                                <strong>{card.price.label}</strong>
                             </div>
-                            <div className="pc-unit-line">
-                                <span>
-                                    From{" "}
-                                    <AnimatedNumber
-                                        numericValue={row.unitPrice}
-                                        value={formatUnitPrice(row.unitPrice, row.unitDecimals)}
-                                    />
-                                </span>
-                                <em>€/{unitLabelPlural}</em>
-                            </div>
+                            {card.price.detail ? (
+                                <div className="pc-unit-line">
+                                    <em>{card.price.detail}</em>
+                                </div>
+                            ) : null}
                         </>
-                    ) : plan === "payg" ? (
+                    ) : card.price.type === "unit" ? (
                         <>
                             <div className="pc-price-line">
                                 <strong>
                                     <AnimatedNumber
-                                        numericValue={row.unitPrice}
-                                        value={formatUnitPrice(row.unitPrice, row.unitDecimals)}
+                                        numericValue={card.price.unitPrice}
+                                        value={formatUnitPrice(
+                                            card.price.unitPrice,
+                                            card.price.unitDecimals
+                                        )}
                                     />
                                     €
                                 </strong>
-                                <em>/{unitLabel}</em>
+                                <em>/{card.price.unitLabel}</em>
                             </div>
-                            <div className="pc-unit-line">
-                                <span>
-                                    <AnimatedNumber
-                                        numericValue={row.unitPrice}
-                                        value={formatUnitPrice(row.unitPrice, 5)}
-                                    />
-                                    €
-                                </span>
-                                <em>/{unitLabel}</em>
-                            </div>
+                            {card.price.detail ? (
+                                <div className="pc-unit-line">
+                                    <span>{card.price.detail}</span>
+                                </div>
+                            ) : null}
                         </>
                     ) : (
                         <>
                             <div className="pc-price-line">
                                 <strong>
                                     <AnimatedNumber
-                                        numericValue={row.planPrice as number}
-                                        value={formatPlanPrice(row.planPrice as number)}
+                                        numericValue={card.price.planPrice}
+                                        value={formatPlanPrice(card.price.planPrice)}
                                     />
                                     €
                                 </strong>
-                                <em>{formatBillingSuffix(billing)}</em>
+                                <em>{formatBillingSuffix(card.price.billing)}</em>
                             </div>
-                            <div className="pc-unit-line">
-                                <span>
-                                    <AnimatedNumber
-                                        numericValue={row.unitPrice}
-                                        value={formatUnitPrice(row.unitPrice, row.unitDecimals)}
-                                    />
-                                    €
-                                </span>
-                                <em>/{unitLabel}</em>
-                                {typeof row.baseFee === "number" ? (
-                                    <>
-                                        <span className="pc-plus">+</span>
-                                        <span>
-                                            <AnimatedNumber
-                                                numericValue={row.baseFee}
-                                                value={formatPlanPrice(row.baseFee)}
-                                            />
-                                            €
-                                        </span>
-                                        <em>{formatBillingSuffix(billing)}</em>
-                                    </>
-                                ) : null}
-                            </div>
+                            {typeof card.price.averageUnitPrice === "number" ? (
+                                <div className="pc-unit-line">
+                                    <span>
+                                        <AnimatedNumber
+                                            numericValue={card.price.averageUnitPrice}
+                                            value={formatUnitPrice(card.price.averageUnitPrice, 4)}
+                                        />
+                                        €
+                                    </span>
+                                    <em>avg /{card.price.unitLabel}</em>
+                                </div>
+                            ) : typeof card.price.unitPrice === "number" ? (
+                                <div className="pc-unit-line">
+                                    <span>
+                                        <AnimatedNumber
+                                            numericValue={card.price.unitPrice}
+                                            value={formatUnitPrice(
+                                                card.price.unitPrice,
+                                                card.price.unitDecimals
+                                            )}
+                                        />
+                                        €
+                                    </span>
+                                    <em>/{card.price.unitLabel}</em>
+                                    {typeof card.price.baseFee === "number" ? (
+                                        <>
+                                            <span className="pc-plus">+</span>
+                                            <span>
+                                                <AnimatedNumber
+                                                    numericValue={card.price.baseFee}
+                                                    value={formatPlanPrice(card.price.baseFee)}
+                                                />
+                                                €
+                                            </span>
+                                            <em>{formatBillingSuffix(card.price.billing)}</em>
+                                        </>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                            {typeof card.price.unitPrice === "number" &&
+                            typeof card.price.baseFee === "number" ? (
+                                <div className="pc-average-line">
+                                    <span>
+                                        Base{" "}
+                                        <AnimatedNumber
+                                            numericValue={card.price.unitPrice}
+                                            value={formatUnitPrice(
+                                                card.price.unitPrice,
+                                                card.price.unitDecimals
+                                            )}
+                                        />
+                                        €/{card.price.unitLabel} +{" "}
+                                        <AnimatedNumber
+                                            numericValue={card.price.baseFee}
+                                            value={formatPlanPrice(card.price.baseFee)}
+                                        />
+                                        € plan fee
+                                    </span>
+                                </div>
+                            ) : null}
                         </>
                     )}
 
-                    <div className="pc-message-copy">
-                        <p>Messages sold separately at cost</p>
-                        <a href={link}>See message costs →</a>
-                    </div>
+                    {card.message ? (
+                        <div className="pc-message-copy">
+                            <p>{card.message.text}</p>
+                            {card.message.linkText ? (
+                                <a href={card.message.link || link}>{card.message.linkText}</a>
+                            ) : null}
+                        </div>
+                    ) : null}
                 </div>
 
-                <ul className="pc-feature-list" aria-label={`${copy.title} features`}>
-                    {product.features[plan].map((feature) => (
+                <ul className="pc-feature-list" aria-label={`${card.title} features`}>
+                    {card.features.map((feature) => (
                         <li key={feature}>
                             <CheckIcon />
                             <span>{feature}</span>
@@ -671,16 +848,218 @@ function PlanCard({
             <footer className="pc-card-footer">
                 <div className="pc-native-cta">
                     <CtaComponent
-                        title={ctaLabel}
-                        icon={ctaIcon}
+                        title={card.ctaLabel}
+                        icon={card.ctaIcon}
                         link={link}
-                        {...(ctaColor ? { color: ctaColor } : {})}
-                        {...(ctaTextColor ? { textColor: ctaTextColor } : {})}
+                        {...(card.ctaColor ? { color: card.ctaColor } : {})}
+                        {...(card.ctaTextColor ? { textColor: card.ctaTextColor } : {})}
                     />
                 </div>
             </footer>
         </article>
     )
+}
+
+function buildUsagePricingCards({
+    billing,
+    product,
+    pricing,
+    paygCtaLabel,
+    paygCtaIcon,
+    paygCtaLink,
+    paygCtaColor,
+    paygCtaTextColor,
+    startupCtaLabel,
+    startupCtaIcon,
+    startupCtaLink,
+    startupCtaColor,
+    startupCtaTextColor,
+    enterpriseCtaLabel,
+    enterpriseCtaIcon,
+    enterpriseCtaLink,
+    enterpriseCtaColor,
+    enterpriseCtaTextColor,
+    volumeKey,
+}: {
+    billing: BillingCycle
+    product: ProductSpec
+    pricing: PricingByPlan
+    paygCtaLabel: string
+    paygCtaIcon: string
+    paygCtaLink: string
+    paygCtaColor: string
+    paygCtaTextColor: string
+    startupCtaLabel: string
+    startupCtaIcon: string
+    startupCtaLink: string
+    startupCtaColor: string
+    startupCtaTextColor: string
+    enterpriseCtaLabel: string
+    enterpriseCtaIcon: string
+    enterpriseCtaLink: string
+    enterpriseCtaColor: string
+    enterpriseCtaTextColor: string
+    volumeKey: VolumeStepKey
+}): PricingCardConfig[] {
+    const enterpriseRow = pricing.enterprise
+    const enterpriseCard: PricingCardConfig = {
+        kind: "enterprise",
+        title: PLAN_COPY.enterprise.title,
+        description: PLAN_COPY.enterprise.description,
+        price: {
+            type: "custom",
+            label: enterpriseRow.displayLabel || "Custom",
+            detail: enterpriseRow.detailLabel,
+        },
+        features: product.features.enterprise,
+        ctaLabel: enterpriseCtaLabel,
+        ctaIcon: enterpriseCtaIcon,
+        ctaLink: enterpriseCtaLink,
+        ctaColor: enterpriseCtaColor,
+        ctaTextColor: enterpriseCtaTextColor,
+        message: {
+            text: "Messages sold separately at cost",
+            linkText: "See message costs →",
+        },
+    }
+
+    if (volumeKey === "100000+") return [enterpriseCard]
+
+    const paygRow = pricing.payg
+    const startupRow = pricing.startup
+
+    return [
+        {
+            kind: "payg",
+            title: PLAN_COPY.payg.title,
+            description: PLAN_COPY.payg.description,
+            price: {
+                type: "unit",
+                unitPrice: paygRow.unitPrice || 0,
+                unitDecimals: paygRow.unitDecimals,
+                unitLabel: product.unitSingular,
+                detail: paygRow.detailLabel,
+            },
+            features: product.features.payg,
+            ctaLabel: paygCtaLabel,
+            ctaIcon: paygCtaIcon,
+            ctaLink: paygCtaLink,
+            ctaColor: paygCtaColor,
+            ctaTextColor: paygCtaTextColor,
+            message: {
+                text: "Messages sold separately at cost",
+                linkText: "See message costs →",
+            },
+        },
+        {
+            kind: "startup",
+            title: PLAN_COPY.startup.title,
+            description: PLAN_COPY.startup.description,
+            price: {
+                type: "plan",
+                planPrice:
+                    typeof startupRow.planPrice === "number" ? startupRow.planPrice : 0,
+                billing,
+                unitPrice: startupRow.unitPrice,
+                averageUnitPrice: startupRow.averageUnitPrice,
+                unitDecimals: startupRow.unitDecimals,
+                baseFee: startupRow.baseFee,
+                unitLabel: product.unitSingular,
+            },
+            features: product.features.startup,
+            ctaLabel: startupCtaLabel,
+            ctaIcon: startupCtaIcon,
+            ctaLink: startupCtaLink,
+            ctaColor: startupCtaColor,
+            ctaTextColor: startupCtaTextColor,
+            highlighted: true,
+            message: {
+                text: "Messages sold separately at cost",
+                linkText: "See message costs →",
+            },
+        },
+        enterpriseCard,
+    ]
+}
+
+function buildSpecialPricingCards({
+    productId,
+    product,
+    startupCtaLabel,
+    startupCtaIcon,
+    startupCtaLink,
+    startupCtaColor,
+    startupCtaTextColor,
+    enterpriseCtaLabel,
+    enterpriseCtaIcon,
+    enterpriseCtaLink,
+    enterpriseCtaColor,
+    enterpriseCtaTextColor,
+}: {
+    productId: ProductId
+    product: ProductSpec
+    startupCtaLabel: string
+    startupCtaIcon: string
+    startupCtaLink: string
+    startupCtaColor: string
+    startupCtaTextColor: string
+    enterpriseCtaLabel: string
+    enterpriseCtaIcon: string
+    enterpriseCtaLink: string
+    enterpriseCtaColor: string
+    enterpriseCtaTextColor: string
+}): PricingCardConfig[] {
+    if (productId === "auth") {
+        return [
+            {
+                kind: "default",
+                title: "Default",
+                description: "Self-serve Auth for teams starting with a fixed MAU bundle.",
+                price: {
+                    type: "plan",
+                    planPrice: 100,
+                    billing: "monthly",
+                    unitLabel: "MAU",
+                },
+                features: [
+                    "50k MAU included",
+                    "Hosted login",
+                    "OTP routing",
+                    "Higher volumes through sales",
+                ],
+                ctaLabel: startupCtaLabel,
+                ctaIcon: startupCtaIcon,
+                ctaLink: startupCtaLink,
+                ctaColor: startupCtaColor,
+                ctaTextColor: startupCtaTextColor,
+                message: {
+                    text: "One default self-serve plan. Larger Auth packages are handled by sales.",
+                },
+            },
+        ]
+    }
+
+    return [
+        {
+            kind: "no-price",
+            title: "Custom",
+            description: "Intel self-serve pricing is not published yet.",
+            price: {
+                type: "custom",
+                label: "Contact us",
+                detail: "Talk to sales for Intel pricing.",
+            },
+            features: product.features.enterprise,
+            ctaLabel: enterpriseCtaLabel,
+            ctaIcon: enterpriseCtaIcon,
+            ctaLink: enterpriseCtaLink,
+            ctaColor: enterpriseCtaColor,
+            ctaTextColor: enterpriseCtaTextColor,
+            message: {
+                text: "We do not show Intel prices in the calculator.",
+            },
+        },
+    ]
 }
 
 /**
@@ -788,9 +1167,46 @@ export default function PricingCalculator(props: PricingCalculatorProps) {
     const product = PRODUCT_SPECS[productId]
     const volumeIndex = getVolumeIndex(volumeKey)
     const volume = VOLUME_STEPS[volumeIndex]
-    const pricing = PRICING[productId][billing][volume.key]
+    const hasUsagePricing = isUsagePricedProduct(productId)
+    const pricing = hasUsagePricing ? PRICING[productId][billing][volume.key] : null
     const progress = VOLUME_STEPS.length > 1 ? volumeIndex / (VOLUME_STEPS.length - 1) : 0
     const CtaComponent = useCtaComponent(ctaButtonModuleUrl)
+    const pricingCards = pricing
+        ? buildUsagePricingCards({
+              billing,
+              product,
+              pricing,
+              paygCtaLabel,
+              paygCtaIcon,
+              paygCtaLink,
+              paygCtaColor,
+              paygCtaTextColor,
+              startupCtaLabel,
+              startupCtaIcon,
+              startupCtaLink,
+              startupCtaColor,
+              startupCtaTextColor,
+              enterpriseCtaLabel,
+              enterpriseCtaIcon,
+              enterpriseCtaLink,
+              enterpriseCtaColor,
+              enterpriseCtaTextColor,
+              volumeKey: volume.key,
+          })
+        : buildSpecialPricingCards({
+              productId,
+              product,
+              startupCtaLabel,
+              startupCtaIcon,
+              startupCtaLink,
+              startupCtaColor,
+              startupCtaTextColor,
+              enterpriseCtaLabel,
+              enterpriseCtaIcon,
+              enterpriseCtaLink,
+              enterpriseCtaColor,
+              enterpriseCtaTextColor,
+          })
     const rootStyle = {
         "--pc-bg": backgroundColor,
         "--pc-grid": gridLineColor,
@@ -805,7 +1221,7 @@ export default function PricingCalculator(props: PricingCalculatorProps) {
             <style>{componentStyles}</style>
             <div className="pc-shell">
                 <div className="pc-picker-row">
-                    <div className="pc-grid-cell pc-picker-edge" aria-hidden="true" />
+                    <PickerEdge />
                     <div className="pc-product-strip" role="tablist" aria-label="Products">
                         {PRODUCT_IDS.map((id) => {
                             const spec = PRODUCT_SPECS[id]
@@ -845,116 +1261,101 @@ export default function PricingCalculator(props: PricingCalculatorProps) {
                             )
                         })}
                     </div>
-                    <div className="pc-grid-cell pc-picker-edge" aria-hidden="true" />
+                    <PickerEdge />
                 </div>
 
                 <DecorativeRow className="pc-under-picker" />
 
-                <div className="pc-slider-row">
-                    <SideStack />
-                    <div className="pc-slider-panel">
-                        <div className="pc-slider-head">
-                            <div className="pc-volume-label">
-                                <strong>{volume.label}</strong>
-                                <span>{product.unitPlural}</span>
+                {hasUsagePricing ? (
+                    <div className="pc-slider-row">
+                        <SideStack />
+                        <div className="pc-slider-panel">
+                            <div className="pc-slider-head">
+                                <div className="pc-volume-label">
+                                    <strong>{volume.label}</strong>
+                                    <span>{product.unitPlural}</span>
+                                </div>
+                                <div className="pc-billing-toggle" role="group" aria-label="Billing cycle">
+                                    {BILLING_CYCLES.map((cycle) => (
+                                        <button
+                                            className={billing === cycle ? "is-active" : ""}
+                                            key={cycle}
+                                            onClick={() => setBilling(cycle)}
+                                            type="button"
+                                        >
+                                            <span>{cycle === "monthly" ? "Monthly" : "Yearly"}</span>
+                                            {cycle === "yearly" ? (
+                                                <em>{yearlyDiscountLabel}</em>
+                                            ) : null}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
-                            <div className="pc-billing-toggle" role="group" aria-label="Billing cycle">
-                                {BILLING_CYCLES.map((cycle) => (
-                                    <button
-                                        className={billing === cycle ? "is-active" : ""}
-                                        key={cycle}
-                                        onClick={() => setBilling(cycle)}
-                                        type="button"
-                                    >
-                                        <span>{cycle === "monthly" ? "Monthly" : "Yearly"}</span>
-                                        {cycle === "yearly" ? (
-                                            <em>{yearlyDiscountLabel}</em>
-                                        ) : null}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
 
-                        <div
-                            className="pc-range-shell"
-                            style={{
-                                "--pc-progress": `${progress * 100}%`,
-                                "--pc-thumb": `${progress * 100}%`,
-                            } as React.CSSProperties}
-                        >
-                            <div className="pc-range-track" aria-hidden="true">
-                                <div className="pc-range-fill" />
-                                <div className="pc-range-thumb" />
-                            </div>
-                            <input
-                                aria-label={`Volume: ${volume.label} ${product.unitPlural}`}
-                                aria-valuetext={`${volume.label} ${product.unitPlural}`}
-                                className="pc-range-input"
-                                max={VOLUME_STEPS.length - 1}
-                                min={0}
-                                onChange={(event) => {
-                                    const nextIndex = Number(event.currentTarget.value)
-                                    const nextStep = VOLUME_STEPS[nextIndex] || VOLUME_STEPS[0]
-                                    setVolumeKey(nextStep.key)
-                                }}
-                                step={1}
-                                type="range"
-                                value={volumeIndex}
-                            />
-                            <div className="pc-range-ticks" aria-hidden="true">
-                                {VOLUME_STEPS.map((step) => (
-                                    <button
-                                        key={step.key}
-                                        onClick={() => setVolumeKey(step.key)}
-                                        tabIndex={-1}
-                                        type="button"
-                                    />
-                                ))}
+                            <div
+                                className="pc-range-shell"
+                                style={{
+                                    "--pc-progress": `${progress * 100}%`,
+                                    "--pc-thumb": `${progress * 100}%`,
+                                } as React.CSSProperties}
+                            >
+                                <div className="pc-range-track" aria-hidden="true">
+                                    <div className="pc-range-fill" />
+                                    <div className="pc-range-thumb" />
+                                </div>
+                                <input
+                                    aria-label={`Volume: ${volume.label} ${product.unitPlural}`}
+                                    aria-valuetext={`${volume.label} ${product.unitPlural}`}
+                                    className="pc-range-input"
+                                    max={VOLUME_STEPS.length - 1}
+                                    min={0}
+                                    onChange={(event) => {
+                                        const nextIndex = Number(event.currentTarget.value)
+                                        const nextStep = VOLUME_STEPS[nextIndex] || VOLUME_STEPS[0]
+                                        setVolumeKey(nextStep.key)
+                                    }}
+                                    step={1}
+                                    type="range"
+                                    value={volumeIndex}
+                                />
+                                <div className="pc-range-ticks" aria-hidden="true">
+                                    {VOLUME_STEPS.map((step, index) => {
+                                        const tickPosition =
+                                            VOLUME_STEPS.length > 1
+                                                ? `${(index / (VOLUME_STEPS.length - 1)) * 100}%`
+                                                : "0%"
+
+                                        return (
+                                            <button
+                                                key={step.key}
+                                                onClick={() => setVolumeKey(step.key)}
+                                                style={
+                                                    {
+                                                        "--pc-tick-position": tickPosition,
+                                                    } as React.CSSProperties
+                                                }
+                                                tabIndex={-1}
+                                                type="button"
+                                            />
+                                        )
+                                    })}
+                                </div>
                             </div>
                         </div>
+                        <SideStack />
                     </div>
-                    <SideStack />
-                </div>
+                ) : null}
 
                 <DecorativeRow className="pc-card-spacer" />
 
-                <div className="pc-pricing-row">
-                    <PlanCard
-                        billing={billing}
-                        ctaLabel={paygCtaLabel}
-                        ctaIcon={paygCtaIcon}
-                        ctaLink={paygCtaLink}
-                        ctaColor={paygCtaColor}
-                        ctaTextColor={paygCtaTextColor}
-                        CtaComponent={CtaComponent}
-                        plan="payg"
-                        pricing={pricing}
-                        product={product}
-                    />
-                    <PlanCard
-                        billing={billing}
-                        ctaLabel={startupCtaLabel}
-                        ctaIcon={startupCtaIcon}
-                        ctaLink={startupCtaLink}
-                        ctaColor={startupCtaColor}
-                        ctaTextColor={startupCtaTextColor}
-                        CtaComponent={CtaComponent}
-                        plan="startup"
-                        pricing={pricing}
-                        product={product}
-                    />
-                    <PlanCard
-                        billing={billing}
-                        ctaLabel={enterpriseCtaLabel}
-                        ctaIcon={enterpriseCtaIcon}
-                        ctaLink={enterpriseCtaLink}
-                        ctaColor={enterpriseCtaColor}
-                        ctaTextColor={enterpriseCtaTextColor}
-                        CtaComponent={CtaComponent}
-                        plan="enterprise"
-                        pricing={pricing}
-                        product={product}
-                    />
+                <div className={`pc-pricing-row ${pricingCards.length === 1 ? "is-single" : ""}`}>
+                    {pricingCards.map((card) => (
+                        <PlanCard
+                            CtaComponent={CtaComponent}
+                            card={card}
+                            key={card.kind}
+                        />
+                    ))}
                 </div>
             </div>
         </section>
@@ -1239,7 +1640,7 @@ const componentStyles = `
 .pc-picker-row,
 .pc-slider-row {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(24, minmax(0, 1fr));
     width: 100%;
 }
 
@@ -1258,7 +1659,10 @@ const componentStyles = `
 }
 
 .pc-picker-edge {
-    min-height: 88px;
+    display: grid;
+    grid-column: span 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
 }
 
 .pc-product-strip {
@@ -1266,7 +1670,7 @@ const componentStyles = `
     background: #80838d;
     display: flex;
     gap: 1px;
-    grid-column: 2 / span 10;
+    grid-column: 3 / span 20;
     min-height: 88px;
     min-width: 0;
     padding: 0 1px;
@@ -1458,8 +1862,8 @@ const componentStyles = `
 
 .pc-side-stack {
     display: grid;
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    grid-column: span 1;
+    grid-column: span 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .pc-slider-panel {
@@ -1470,12 +1874,13 @@ const componentStyles = `
     display: flex;
     flex-direction: column;
     gap: 24px;
-    grid-column: 2 / span 10;
+    grid-column: 3 / span 20;
     justify-content: center;
     min-height: 180px;
     min-width: 0;
     overflow: hidden;
     padding: 40px;
+    width: 100%;
 }
 
 .pc-slider-head {
@@ -1559,6 +1964,9 @@ const componentStyles = `
 }
 
 .pc-range-shell {
+    --pc-range-thumb-size: 18px;
+    --pc-range-track-height: 6px;
+    --pc-range-edge-inset: calc(var(--pc-range-thumb-size) / 2);
     display: grid;
     gap: 18px;
     position: relative;
@@ -1568,9 +1976,10 @@ const componentStyles = `
 .pc-range-track {
     background: #e5e5e5;
     border-radius: 999px;
-    height: 6px;
+    height: var(--pc-range-track-height);
+    margin: 0 var(--pc-range-edge-inset);
     position: relative;
-    width: 100%;
+    width: auto;
 }
 
 .pc-range-fill {
@@ -1585,18 +1994,22 @@ const componentStyles = `
     border: 3px solid #ffffff;
     border-radius: 999px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-    height: 18px;
+    height: var(--pc-range-thumb-size);
     left: var(--pc-thumb);
     position: absolute;
     top: 50%;
     transform: translate(-50%, -50%);
-    width: 18px;
+    width: var(--pc-range-thumb-size);
 }
 
 .pc-range-input {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
     cursor: pointer;
     height: 30px;
     left: 0;
+    margin: 0;
     opacity: 0;
     position: absolute;
     right: 0;
@@ -1605,11 +2018,37 @@ const componentStyles = `
     z-index: 2;
 }
 
+.pc-range-input::-webkit-slider-runnable-track {
+    background: transparent;
+    height: var(--pc-range-track-height);
+}
+
+.pc-range-input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: var(--pc-range-thumb-size);
+    margin-top: calc(
+        (var(--pc-range-track-height) - var(--pc-range-thumb-size)) / 2
+    );
+    width: var(--pc-range-thumb-size);
+}
+
+.pc-range-input::-moz-range-track {
+    background: transparent;
+    height: var(--pc-range-track-height);
+}
+
+.pc-range-input::-moz-range-thumb {
+    border: 0;
+    height: var(--pc-range-thumb-size);
+    width: var(--pc-range-thumb-size);
+}
+
 .pc-range-ticks {
-    display: flex;
-    justify-content: space-between;
-    padding: 0 7%;
-    width: 100%;
+    height: 4px;
+    margin: 0 var(--pc-range-edge-inset);
+    position: relative;
+    width: auto;
 }
 
 .pc-range-ticks button {
@@ -1617,7 +2056,11 @@ const componentStyles = `
     border: 0;
     cursor: pointer;
     height: 4px;
+    left: var(--pc-tick-position);
     padding: 0;
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
     width: 1px;
 }
 
@@ -1631,6 +2074,10 @@ const componentStyles = `
     grid-template-columns: repeat(3, minmax(0, 1fr));
     position: relative;
     width: 100%;
+}
+
+.pc-pricing-row.is-single {
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .pc-card {
@@ -1747,6 +2194,14 @@ const componentStyles = `
     color: var(--pc-muted);
     font-size: 12px;
     font-style: normal;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.pc-average-line span {
+    color: var(--pc-muted);
+    font-family: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 12px;
     font-weight: 600;
     line-height: 16px;
 }
@@ -1873,10 +2328,10 @@ const componentStyles = `
     }
 
     .pc-deco-row {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(12, minmax(0, 1fr));
     }
 
-    .pc-deco-row .pc-grid-cell:nth-child(n + 7) {
+    .pc-deco-row .pc-grid-cell:nth-child(n + 13) {
         display: none;
     }
 
